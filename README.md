@@ -43,6 +43,7 @@ lint/compiler promotions:
 | `binding-go.txt` | golangci-lint promotions, errors-as-values, sealed-interface variants, recorded floor deviations. |
 | `binding-python.txt` | mypy --strict + ruff promotions, typed-exception taxonomy, frozen dataclasses. |
 | `binding-php.txt` | PHPStan level-max + strict-rules target, backed enums + default-less match, legacy-adoption ratchet, Yii2 + Laravel stack sections. |
+| `binding-vue.txt` | vue-tsc + eslint-plugin-vue promotions, seven browser-native rules the master has no analogue for, Pinia + Vue Router stack section. Splits from TypeScript by **runtime**: the client enforces nothing, so §8's auth/CORS/rate-limit rules are `not_applicable` with that reason stated. |
 
 ## The structure (the part worth stealing even if you reject every rule)
 

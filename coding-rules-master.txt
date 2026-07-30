@@ -7,7 +7,7 @@ pulling out the neutral core; language mechanics live in the bindings.
 This file states WHAT is owed. Per-language bindings beside it state HOW,
 in fully native idiom:
   binding-typescript.txt   binding-go.txt   binding-python.txt
-  binding-php.txt
+  binding-php.txt          binding-vue.txt
 
 An agent writing code loads THIS file plus exactly one binding. The binding
 wins on mechanism; this file wins on obligation. A conflict between them is
