@@ -11,11 +11,13 @@ For ANY production code change in this repository (services, libraries,
 handlers, data access, CLIs — not throwaway scripts):
 
 1. Read `docs/coding-rules/coding-rules-master.txt` plus exactly ONE
-   language binding (`binding-typescript.txt` / `binding-go.txt` /
-   `binding-python.txt` / `binding-php.txt`). Master states WHAT is owed;
-   the binding states HOW in native idiom and names the `[auto]` lint
-   promotions. For a language with no binding, apply the master with every
-   rule read as `[review]`.
+   language binding (`binding-typescript.txt` / `binding-vue.txt` /
+   `binding-go.txt` / `binding-python.txt` / `binding-php.txt`). Master
+   states WHAT is owed; the binding states HOW in native idiom and names the
+   `[auto]` lint promotions. For a language with no binding, apply the master
+   with every rule read as `[review]`. `binding-vue.txt` splits from
+   `binding-typescript.txt` by runtime: browser-side Vue SFCs load it,
+   server-side TypeScript keeps the other, a change touching both loads both.
 
 2. THE IRON LAW OF TDD (no exceptions, no advisory escape):
    - No production code without a failing test first.
