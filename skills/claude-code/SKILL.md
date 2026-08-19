@@ -13,17 +13,15 @@ files next to this SKILL.md, or adjust paths). Do BOTH steps now:
    minimum set, and §13 generation density.
 2. Read exactly ONE binding matching the language of the code at hand:
    - TypeScript → `binding-typescript.txt`
-   - Vue SFC    → `binding-vue.txt`
+   - Vue 3 SFCs → `binding-vue.txt` (browser runtime; server-side TS keeps
+     binding-typescript — the split is by RUNTIME, and a full-stack change
+     loads both)
    - Go         → `binding-go.txt`
    - Python     → `binding-python.txt`
    - PHP        → `binding-php.txt`
    The binding supplies native mechanism and the `[auto]` toolchain
    promotions; the master wins on obligation, the binding on mechanism.
    A change spanning two languages loads both bindings.
-
-   `binding-vue.txt` splits from `binding-typescript.txt` by RUNTIME rather
-   than language: browser-side Vue SFCs load it, server-side TypeScript keeps
-   `binding-typescript.txt`, and a change touching both loads both.
 
 No binding for the language (shell, SQL-only, …): master-only mode — no
 `[auto]` promotions exist; every rule reads at its master tag and you
@@ -37,3 +35,5 @@ and idempotency (CR-4.4–4.5).
 
 Before your first session: fill the CR-13.4 exemplar slot in your binding
 with a reference file from YOUR codebase — density review anchors on it.
+After any master edit or re-vendor, run `projection-check.sh` (beside the
+rule files) — a binding failing it is stale and must not be injected.

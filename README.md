@@ -43,7 +43,9 @@ lint/compiler promotions:
 | `binding-go.txt` | golangci-lint promotions, errors-as-values, sealed-interface variants, recorded floor deviations. |
 | `binding-python.txt` | mypy --strict + ruff promotions, typed-exception taxonomy, frozen dataclasses. |
 | `binding-php.txt` | PHPStan level-max + strict-rules target, backed enums + default-less match, legacy-adoption ratchet, Yii2 + Laravel stack sections. |
-| `binding-vue.txt` | vue-tsc + eslint-plugin-vue promotions, seven browser-native rules the master has no analogue for, Pinia + Vue Router stack section. Splits from TypeScript by **runtime**: the client enforces nothing, so §8's auth/CORS/rate-limit rules are `not_applicable` with that reason stated. |
+| `binding-vue.txt` | Vue 3.5 `<script setup>` browser runtime — reactivity-loss rules (written against 3.5 semantics), derive-don't-synchronize, template-sink safety, the a11y lint/E2E split, scoped cache keys, Pinia + Vue Router stack section. The split is by RUNTIME: server-side TypeScript keeps binding-typescript, and a full-stack change loads both. |
+| `projection-check.sh` | Runs the projection check over every binding (token sets + master-version lockstep) plus the router header. Run it on every master edit and every re-vendor. |
+| `mirror-check.sh` | Verifies files that pin the always-on invariants (your CLAUDE.md / AGENTS.md equivalent) against the master's mirror note — stamps them after review, then fails when the mirrored rules' text moves on. |
 
 ## The structure (the part worth stealing even if you reject every rule)
 
@@ -58,7 +60,10 @@ lint/compiler promotions:
   TDD requires the captured failing-run output, not the claim of one.
 - **The projection check keeps bindings honest mechanically**: every CR
   token in the master must appear in every binding (bound or explicitly
-  `not_applicable` with a reason), verified by a two-line grep+diff.
+  `not_applicable` with a reason), and every binding must declare the
+  current master version on its parent line — a text-only master bump
+  leaves token sets identical while a stale binding projects outdated
+  obligation text. `projection-check.sh` runs both legs.
 - **Exemplar slots (CR-13.4)**: density is judgment, so each binding anchors
   it on a named reference file from *your* codebase rather than a linter.
 
@@ -74,8 +79,10 @@ task, on demand.
 
 Either way: pin the Iron Law of TDD, the secrets rule, and idempotency in
 the agent's always-on instructions so they hold even when the ruleset is
-not loaded; fill the CR-13.4 exemplar slot in your binding with a reference
-file from YOUR codebase; run the projection check on every master edit.
+not loaded — then `mirror-check.sh --stamp <that file>` records the pinned
+copy so future master edits fail the check instead of drifting silently;
+fill the CR-13.4 exemplar slot in your binding with a reference file from
+YOUR codebase; run `projection-check.sh` on every master edit.
 
 ## Use cases
 

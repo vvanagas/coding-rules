@@ -1,4 +1,4 @@
-# coding-rules-master v0.4
+# coding-rules-master v0.8
 
 Language-neutral coding obligations for production code written by (or
 with) coding agents. Extracted from a TypeScript-specific ruleset by
@@ -51,14 +51,25 @@ Scope ladder:
 ## Projection check
 
 Every binding file must contain every `CR-` token defined in this file —
-either bound inline or listed in its `not_applicable` block with a reason.
-Mechanical check on every master bump:
+either bound inline or listed in its `not_applicable` block with a reason —
+and must declare THIS master's version on its parent line. Mechanical
+check on every master bump:
 
+  # leg 1: token sets
   grep -oE 'CR-[0-9]+\.[0-9]+' coding-rules-master.txt | sort -u > /tmp/m
   grep -oE 'CR-[0-9]+\.[0-9]+' binding-<lang>.txt      | sort -u > /tmp/b
   diff /tmp/m /tmp/b        # must be empty
 
-A binding that fails this check is stale and must not be injected.
+  # leg 2: version lockstep. Token equality does not prove currency: a
+  # text-only master bump leaves token sets identical while an untouched
+  # binding projects stale obligation text.
+  head -1 coding-rules-master.txt \
+    | grep -oE 'coding-rules-master v[0-9]+\.[0-9]+' > /tmp/mv
+  grep -m1 'parent: coding-rules-master' binding-<lang>.txt \
+    | grep -oE 'coding-rules-master v[0-9]+\.[0-9]+' > /tmp/bv
+  diff /tmp/mv /tmp/bv      # must be empty
+
+A binding that fails either leg is stale and must not be injected.
 
 ## 0. Minimum set
 
@@ -92,7 +103,12 @@ test output for any behavior change (see §3 proof).
   cross-layer imports.
 - CR-1.5 [review] Configuration is accessed only via a settings module,
   read once at startup; missing or malformed config fails loudly at startup
-  with an actionable message.
+  with an actionable message. Values that vary by environment, customer,
+  or business policy — thresholds, toggles, routing rules, endpoints,
+  limits — never appear as literals in domain code; they enter through the
+  settings module or as injected values (CR-1.6). A policy branch
+  hard-coded where a data value belongs is a configuration defect, not a
+  style choice.
 - CR-1.6 [review] Dependencies are injected at construction. External
   dependencies (DB, HTTP, queue, LLM, filesystem, clock) sit behind interfaces;
   depend on the interface, inject the implementation. A one-method
@@ -156,6 +172,13 @@ test output for any behavior change (see §3 proof).
 - CR-2.19 [review] Naming follows the binding's casing conventions;
   booleans carry a positive assertion prefix (is/has/can/should
   equivalents).
+- CR-2.20 [review] Parameter types no wider than the callee's read set.
+  Pass a derived narrow type (CR-2.17) or the fields — never a whole
+  entity read partially, never a context/state blob threaded through
+  calls (framework request context exempt; per-operation state is
+  CR-1.7). Widening a shared parameter type changes every caller's
+  contract — review, never default. If the fix is "add a field to the
+  shared object," it is this violation.
 
 ## 3. Testing / TDD
 
@@ -191,6 +214,16 @@ test output for any behavior change (see §3 proof).
   randomness, no real network, no sleep-based synchronization.
 - CR-3.12 [review] Unit tests for domain logic; integration tests for
   data-access against a real store; end-to-end for the request lifecycle.
+- CR-3.13 [review] Suite strength is verified, not assumed. Modules on the
+  critical set (the binding names the set or the selection rule) carry a
+  mutation-score floor; a suite whose mutants survive above the floor is
+  absent coverage, whatever line coverage says. Modules that parse,
+  serialize, or hold a state machine carry property-based tests in
+  addition to example-based ones — example tests over-fit to their
+  author's imagination, and a generated suite over-fits to its
+  generator's.
+  proof: the mutation report (score vs floor) in the task record for any
+  change touching a critical-set module.
 
 ## 4. IO, Boundaries & Resilience
 
@@ -281,7 +314,12 @@ test output for any behavior change (see §3 proof).
 - CR-6.11 [review] Concurrency on shared state: load-and-lock (or
   compare-and-set in the write predicate) so two racing writers cannot
   both win. The losing writer receives a typed outcome, not a silent
-  overwrite.
+  overwrite. Where the state lives in a system you cannot lock (a cluster
+  API, a remote store, another service), the version identifier observed
+  at read time — resourceVersion, ETag, If-Match, a row version — is
+  carried into the write as a precondition; a precondition failure is a
+  typed outcome with a named policy (re-read and re-decide, surface, or
+  abort), never a retry of the unconditional write.
 
 ## 7. Data Access
 
@@ -315,7 +353,7 @@ test output for any behavior change (see §3 proof).
   endpoints support idempotency keys (see CR-6.10).
 - CR-8.5 [review] No secret in version control, logs, tracebacks,
   responses, event stream, or history. Secrets are read once at startup
-  via the settings module and never leave the server. This is the single
+  via the settings module and never leave the process. This is the single
   secrets rule.
 - CR-8.6 [review] File paths derived from external input are resolved and
   checked against an allowed root before use; archive extraction validates

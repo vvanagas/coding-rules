@@ -1,6 +1,6 @@
-# binding-typescript v0.4
+# binding-typescript v0.8
 
-parent: coding-rules-master v0.4. Load this file WITH the master; this file
+parent: coding-rules-master v0.8. Load this file WITH the master; this file
 supplies mechanism and idiom, the master supplies the obligation. Every
 CR-token from the master appears below or in not_applicable.
 
@@ -23,6 +23,8 @@ eslint (@typescript-eslint + core):
   no-warning-comments                                          → CR-5.3
   no-console (allow: error)                                    → CR-5.4
   consistent-type-imports, no-restricted-imports (node: list)  → CR-5.6
+  no-restricted-imports vendor-SDK patterns, re-allowed by an
+  eslint override for the adapters/ layer only                 → CR-1.6 (confinement)
 CI: bun install --frozen-lockfile / npm ci; save-exact         → CR-5.5
 Runtime: Bun. Test runner: bun:test (fake timers, seeded PRNG) → CR-3.11
 
@@ -34,7 +36,9 @@ else below is [review].
 Architecture — CR-1.1 CR-1.2 CR-1.3 CR-1.4 CR-1.5 CR-1.7 CR-1.10 as
 stated in master; TS-specific flesh:
 - CR-1.6: constructor injection; interface for DB/HTTP/queue/fs/clock; a
-  one-method dependency is injected as a function type.
+  one-method dependency is injected as a function type. Confinement is
+  [auto] per the toolchain block: vendor SDK modules import only inside
+  the adapters/ layer; a direct import elsewhere is a red linter.
 - CR-1.8: no async in constructors; `static async create()`.
 - CR-1.9: classes for identity+behavior; data is plain objects with
   discriminated unions; no data-bearing classes.
@@ -65,9 +69,18 @@ Types:
   and computed types.
 - CR-2.19: camelCase variables/methods, PascalCase types/classes,
   UPPER_SNAKE_CASE module constants; boolean prefix is/has/can/should.
+- CR-2.20: a function reading part of an entity declares a Pick/Omit
+  derivation of it (the CR-2.17 mechanism) or takes the fields; no
+  ad-hoc context object threaded through call chains. No lint measures
+  read-set width — review.
 
 Testing — CR-3.1 CR-3.2 CR-3.3 CR-3.4 CR-3.5 CR-3.6 CR-3.7 CR-3.8 CR-3.9
 CR-3.10 CR-3.12 as stated in master (proof line applies verbatim).
+- CR-3.13: mutation floor via StrykerJS (command runner under bun:test;
+  break threshold in the stryker config); critical set = declared ports
+  and adapters (CR-1.6 surfaces) plus domain modules, named in the
+  stryker config mutate list. Property-based via fast-check on parser/
+  serializer/state-machine modules.
 
 IO & resilience:
 - CR-4.1 CR-4.2 CR-4.3 CR-4.4 as stated; boundary schemas are TypeBox at
@@ -153,6 +166,8 @@ PostgreSQL — CR-P.1 CR-P.2 CR-P.3 as stated.
 
 - CR-2.12: parameter readonliness has no lint; fields/members are
   compiler-checked, parameters are review-only.
+- CR-2.20: read-set width has no lint (same class as the CR-2.12
+  parameter gap); narrowing is Pick/Omit by convention, review-only.
 
 ## not_applicable
 

@@ -1,6 +1,6 @@
-# binding-php v0.4
+# binding-php v0.8
 
-parent: coding-rules-master v0.4. Load this file WITH the master; this file
+parent: coding-rules-master v0.8. Load this file WITH the master; this file
 supplies mechanism and idiom, the master supplies the obligation. Every
 CR-token from the master appears below or in not_applicable.
 
@@ -112,6 +112,14 @@ Types:
 - CR-2.19: PSR-1/PSR-12 [auto: CS-Fixer/Pint]: camelCase
   methods/properties, PascalCase classes, UPPER_SNAKE constants; boolean
   prefix is/has/can/should.
+- CR-2.20: data parameters take the fields or a per-consumer final
+  readonly DTO built by an explicit converter method (the CR-2.17
+  mechanism); at internal seams a PHPStan array-shape naming exactly the
+  keys read is acceptable; behavior dependencies narrow via interfaces
+  (CR-1.6). Never a whole entity or ActiveRecord passed where a few
+  fields are read; never an untyped array bag threaded through calls
+  (L-4 already prices the untyped array). No analyser measures read-set
+  width — review.
 
 Testing — CR-3.1 CR-3.2 CR-3.3 CR-3.4 CR-3.5 CR-3.6 CR-3.7 CR-3.8 CR-3.9
 CR-3.10 CR-3.12 as stated in master (proof line applies verbatim).
@@ -119,6 +127,13 @@ CR-3.10 CR-3.12 as stated in master (proof line applies verbatim).
   now-constructed DateTimeImmutable in domain code; Random\Randomizer
   with a seeded engine, never the global mt_rand/rand; no real network;
   no sleep/usleep synchronization.
+- CR-3.13: mutation floor via Infection with a minimum MSI threshold
+  enforced in CI; critical set = the declared interface ports (CR-1.6)
+  and domain namespaces, named in the Infection configuration.
+  Property-based tests via Eris on parser, serializer, and state-machine
+  classes. On the legacy codebase this enters through the Y.1 ratchet:
+  new and touched critical-set code carries the floor; the baseline
+  never grows.
 
 IO & resilience:
 - CR-4.1: Guzzle/Symfony HttpClient with EXPLICIT connect_timeout AND
@@ -267,6 +282,10 @@ UTC-normalized, at the data-access boundary).
   model — the request/job IS the cancellation scope; compensated by
   mandatory per-call timeouts (CR-4.1) and job-level timeouts. Lower
   than Go context / AbortSignal; recorded.
+- CR-2.20 parameter surface (accepted 2026-08-19): no derivation
+  mechanism at all — narrowing is hand-built per-consumer DTOs or
+  array-shapes, review-only. The weakest of the five bindings on this
+  rule; recorded, not papered over.
 
 ## Stack section: Yii2 (delete if not used)
 

@@ -1,6 +1,6 @@
-# binding-python v0.4
+# binding-python v0.8
 
-parent: coding-rules-master v0.4. Load this file WITH the master; this file
+parent: coding-rules-master v0.8. Load this file WITH the master; this file
 supplies mechanism and idiom, the master supplies the obligation. Every
 CR-token from the master appears below or in not_applicable.
 
@@ -97,12 +97,21 @@ Types:
   defect (the task can be garbage-collected mid-flight).
 - CR-2.19: snake_case functions/variables, PascalCase classes,
   UPPER_SNAKE constants; boolean prefix is_/has_/can_/should_.
+- CR-2.20: behavior dependencies narrow via a consumer-declared
+  `Protocol` (CR-1.6); data parameters take the fields or a per-consumer
+  TypedDict/frozen-dataclass subset built by an explicit converter
+  (CR-2.17) — never a whole model read partially, never a dict blob
+  threaded through calls. No checker measures read-set width — review.
 
 Testing — CR-3.1 CR-3.2 CR-3.3 CR-3.4 CR-3.5 CR-3.6 CR-3.7 CR-3.8 CR-3.9
 CR-3.10 CR-3.12 as stated in master (proof line applies verbatim).
 - CR-3.11: injected clock or freezegun; `random.Random(seed)` instances,
   never the module-global; no real network (pytest-socket to enforce);
   no `time.sleep` synchronization.
+- CR-3.13: mutation floor via mutmut (paths_to_mutate = the critical set:
+  Protocol port surfaces (CR-1.6) and domain modules; surviving-mutant
+  ceiling enforced in CI). Property-based via hypothesis on parser/
+  serializer/state-machine modules.
 
 IO & resilience:
 - CR-4.1: httpx with explicit `timeout=` (connect+read); subprocess with
@@ -222,6 +231,9 @@ datetimes for timestamptz).
   Weaker visibility than TS Result / Go error returns; compensated by
   narrow catches [auto: E722/BLE] and the exception-hierarchy-per-module
   rule.
+- CR-2.20 parameter surface (accepted 2026-08-19): no checker measures
+  read-set width; Protocol/TypedDict narrowing is convention,
+  review-only.
 
 ## not_applicable
 
