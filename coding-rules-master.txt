@@ -1,4 +1,4 @@
-# coding-rules-master v0.9
+# coding-rules-master v0.10
 
 Language-neutral coding obligations for production code written by (or
 with) coding agents. Extracted from a TypeScript-specific ruleset by
@@ -94,18 +94,31 @@ A binding that fails either leg is stale and must not be injected.
 
 The rules that pay for themselves even in a 200-line tool:
 
+  CR-1.2, 1.3    core logic is pure and deterministic; time and env injected
   CR-4.3         validate all external data at the boundary
   CR-2.13, 2.14  closed variants + exhaustive handling
   CR-2.15        recoverable failures are typed; bugs crash loudly
+  CR-4.4         retrying a non-idempotent operation is a correctness bug
   CR-6.6         every accumulator has a bound AND a named overflow behavior
   CR-4.7         every acquired resource has a paired release on every exit path
   CR-7.7         file writes are atomic (temp + fsync + rename)
   CR-8.5         no secret in code, logs, output, or history
+  CR-8.7         subprocess args are an argv array, never a shell string
   CR-12.1, 12.2  exit codes are a contract; stdout carries data only (CLI)
+
+CR-1.2/1.3 lead the list because they are what make the rest CHECKABLE: a core
+that reads a clock or the environment cannot be given a deterministic failing
+test, and CR-4.3's "boundary" has no meaning without a core to be outside of.
 
 proof (agent-executed changes): §0 compliance is evidenced, not narrated —
 type checker and linter output green, plus the captured failing-then-passing
 test output for any behavior change (see §3 proof).
+
+The Iron Law (CR-3.1–3.4, CR-3.6) is deliberately not IN the list above: it is
+not a rule you apply to a 200-line tool, it is how anything above gets written
+at any size, and the proof line already binds it. With secrets (CR-8.5) and
+idempotency (CR-4.4) it is also worth pinning always-on outside this file — see
+the Mirror note, which is the other place this ruleset defines a floor.
 
 ## 1. Architecture & Layering
 
