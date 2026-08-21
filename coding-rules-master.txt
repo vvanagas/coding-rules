@@ -1,4 +1,4 @@
-# coding-rules-master v0.8
+# coding-rules-master v0.9
 
 Language-neutral coding obligations for production code written by (or
 with) coding agents. Extracted from a TypeScript-specific ruleset by
@@ -24,6 +24,25 @@ and reads as [review].
 
 A `proof:` line names required evidence. For those rules, narrated
 compliance counts as non-compliance.
+
+Rule intake — evidence before prose. Every new or changed rule tries these in
+order; the changelog names the tier it landed on:
+  1. [auto] with a named mechanism — a red checker IS the violation, no human
+     in the loop.
+  2. a `proof:` line — an artifact a non-programmer can audit (captured
+     RED/GREEN output, mutation report, linter output). The check is "the
+     artifact exists and says what the rule requires", not "read the code".
+  3. an exemplar comparison (CR-13.4) — "does the diff look like the named
+     reference file" needs no code taste.
+  4. prose [review] — only after 1-3 fail, and the changelog says why.
+
+Review posture. Three tiers, matched to who is actually reviewing:
+evidence audit (artifacts present and correct; needs no code skill) ·
+ops-shaped judgment (bounds, timeouts, atomicity, idempotency, blast radius) ·
+code judgment (agent-adversarial: the human arbitrates the DISAGREEMENT
+between an author-agent and a reviewer-agent, rather than reading the code to
+form an independent opinion). Match the tier to the reviewer you have, not the
+one a rule assumes.
 
 No-binding fallback: a language with no binding beside this file runs
 against this file alone. Without a binding there are no [auto] promotions:
@@ -108,7 +127,10 @@ test output for any behavior change (see §3 proof).
   limits — never appear as literals in domain code; they enter through the
   settings module or as injected values (CR-1.6). A policy branch
   hard-coded where a data value belongs is a configuration defect, not a
-  style choice.
+  style choice. Discriminator against CR-13.2: a value that varies by
+  environment, customer or policy belongs in config; a value nothing varies
+  is speculative generality — eager application of this rule manufactures
+  exactly the config CR-13.2 bans.
 - CR-1.6 [review] Dependencies are injected at construction. External
   dependencies (DB, HTTP, queue, LLM, filesystem, clock) sit behind interfaces;
   depend on the interface, inject the implementation. A one-method
@@ -223,7 +245,10 @@ test output for any behavior change (see §3 proof).
   author's imagination, and a generated suite over-fits to its
   generator's.
   proof: the mutation report (score vs floor) in the task record for any
-  change touching a critical-set module.
+  change touching a critical-set module. The report names the mutated files;
+  they hold critical-set code only — help-text and CLI mutants are unkillable
+  by behavioural tests (CR-3.7) and merely cap the score. A critical set that
+  cannot be mutated alone is a boundary defect, not a low score.
 
 ## 4. IO, Boundaries & Resilience
 
@@ -438,6 +463,8 @@ section does not restate owned relations, it cites them.
   value across all call sites; no configuration for values nothing
   varies; no registry/plugin machinery for a single case; no hook for a
   future nobody stated. Carry-cost is permanent; delete-cost is a diff.
+  (CR-1.5 discriminator: nothing varies → this rule; varies by environment,
+  customer or policy → config.)
 - CR-13.3 [review] No defense against the impossible. No recoverable-
   failure handling around code that cannot fail recoverably (CR-2.15
   owns the taxonomy); no absence guard on a value the type system proves
