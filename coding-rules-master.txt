@@ -1,4 +1,4 @@
-# coding-rules-master v0.10
+# coding-rules-master v0.11
 
 Language-neutral coding obligations for production code written by (or
 with) coding agents. Extracted from a TypeScript-specific ruleset by
@@ -222,7 +222,11 @@ the Mirror note, which is the other place this ruleset defines a floor.
   the first time it ran proves nothing; make it fail for the right reason
   first.
 - CR-3.3 [review] The failure must be for the *right reason* — the asserted
-  behavior, not a typo, import error, or unrelated exception.
+  behavior, not a typo, import error, or unrelated exception. Carve-out: the
+  first test of a brand-new module may fail as a resolution error — the
+  module cannot exist before its test. That RED licenses the module's
+  existence only; the first behavioral slice still owes a RED failing on the
+  asserted behavior.
 - CR-3.4 [review] Code written before its failing test is deleted, not
   adapted, not kept "for reference". Delete means delete; start over
   test-first.

@@ -1,6 +1,6 @@
 # binding-go v0.10
 
-parent: coding-rules-master v0.10. Load this file WITH the master; this file
+parent: coding-rules-master v0.11. Load this file WITH the master; this file
 supplies mechanism and idiom, the master supplies the obligation. Every
 CR-token from the master appears below or in not_applicable.
 

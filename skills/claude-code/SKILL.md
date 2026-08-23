@@ -3,7 +3,7 @@ name: coding-rules
 description: Mandatory production coding rules — architecture/layering, type & data discipline, TDD, IO & resilience, API/service layer, data access, security, observability, versioning, CLI contract, generation density (anti-slop). Use when writing, reviewing, refactoring, or planning any production code (services, libraries, handlers, data access, CLIs). Skip for one-off scripts and throwaway prototypes.
 ---
 
-# Coding Rules — router
+# Coding Rules — router (master v0.11)
 
 This skill is a loader; the rules live beside this file (vendor the .txt
 files next to this SKILL.md, or adjust paths). Do BOTH steps now:
