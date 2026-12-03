@@ -1,4 +1,4 @@
-# binding-go v0.10
+# binding-go v0.11
 
 parent: coding-rules-master v0.11. Load this file WITH the master; this file
 supplies mechanism and idiom, the master supplies the obligation. Every
@@ -6,7 +6,7 @@ CR-token from the master appears below or in not_applicable.
 
 ## Toolchain (the [auto] promotions)
 
-go vet + golangci-lint with:
+go vet + golangci-lint (v2 config) with:
   errcheck (no ignored error return)                           → CR-2.10
   exhaustive (const-enum switch coverage)                      → CR-2.14 (partial)
   staticcheck                                                  → CR-2.1
@@ -14,21 +14,89 @@ go vet + golangci-lint with:
   noctx (no HTTP without context)                              → CR-4.7
   bodyclose, sqlclosecheck, rowserrcheck                       → CR-4.7
   gochecknoglobals, gochecknoinits                             → CR-1.4
-  forbidigo (fmt.Print* outside main/CLI output paths)         → CR-5.4
-  depguard (vendor SDK packages denied outside the adapter
-  packages)                                                    → CR-1.6 (confinement)
+  nolintlint (allow-unused: false, require-explanation,
+  require-specific)                                            → CR-2.3
+  forbidigo: fmt.Print* outside the CLI output function        → CR-5.4
+             time.Now outside the clock adapter                → CR-3.11
+             os.Getenv / os.LookupEnv outside the config pkg   → CR-1.5
+             os.WriteFile                                      → CR-7.7
+  depguard: vendor SDK packages denied outside the adapter
+            packages                                           → CR-1.6 (confinement)
+            core packages denied IO packages (os/exec, net,
+            net/http, database/sql, vendor SDKs, frameworks)   → CR-1.2 CR-1.3
 govulncheck in CI                                              → CR-5.5 support
 go.mod + go.sum committed; versions exact by construction      → CR-5.5
 goleak in tests (no leaked goroutines)                         → CR-2.18 support
 Test runner: go test; -race in CI                              → CR-6.11 support
 
-Rules promoted above are [auto]; a red linter is the violation. Everything
-else below is [review].
+Linter build pin: golangci-lint must be BUILT with a Go version >= the
+module's `go` directive, or it refuses to load the config at all ("the Go
+language version used to build golangci-lint is lower than the targeted
+Go version"). CI installs it with that toolchain (GOTOOLCHAIN=go1.N.x go
+install ...golangci-lint/v2/cmd/golangci-lint@vX.Y.Z), not a stale binary.
+
+.golangci.yml (general block; the stack sections add to it):
+
+  version: "2"
+  linters:
+    default: standard
+    enable: [exhaustive, gosec, noctx, bodyclose, sqlclosecheck,
+             rowserrcheck, gochecknoglobals, gochecknoinits, forbidigo,
+             depguard, nolintlint]
+    settings:
+      nolintlint:
+        allow-unused: false
+        require-explanation: true
+        require-specific: true
+      forbidigo:
+        analyze-types: true
+        forbid:
+          - pattern: '^fmt\.Print.*$'
+            msg: "CR-5.4: slog, or the CLI's one output function"
+          - pattern: '^time\.Now$'
+            msg: "CR-3.11: core takes time.Time; the shell reads the clock adapter"
+          - pattern: '^os\.(Getenv|LookupEnv)$'
+            msg: "CR-1.5: config package only"
+          - pattern: '^os\.WriteFile$'
+            msg: "CR-7.7: CreateTemp + Sync + Rename"
+      depguard:
+        rules:
+          core:
+            files: ["**/internal/core/**"]    # name YOUR core packages
+            deny:
+              - { pkg: os/exec,      desc: "CR-1.2: core does no IO" }
+              - { pkg: net,          desc: "CR-1.2: core does no IO" }
+              - { pkg: net/http,     desc: "CR-1.2: core does no IO" }
+              - { pkg: database/sql, desc: "CR-1.2: core does no IO" }
+
+forbidigo pitfall (verified): with analyze-types, a package-qualified ban
+puts the import path in the separate `pkg:` field and the bare
+`name.Func` in `pattern`. A full import path written into `pattern`
+matches nothing and enforces nothing, silently.
+
+Lint canary (the anti-invention rule for this binding). A forbidigo or
+depguard entry that matches nothing is an invented enforcement: the
+[auto] row claims a check that never fires. Each module therefore carries
+a canary file that calls every forbidigo-banned function once, under
+`//nolint:forbidigo // canary: CR-x.y`. With nolintlint allow-unused:
+false, a ban that stops matching leaves its nolint unused, which is red.
+The canary is how the pitfall above was caught.
+
+Rules promoted above are [auto] once the config is committed and the
+canary is green; a red linter is the violation. Everything else below is
+[review].
 
 ## Bindings (mechanism + idiom per master rule)
 
 Architecture:
-- CR-1.1 CR-1.2 CR-1.3 CR-1.5 CR-1.7 CR-1.10 as stated in master.
+- CR-1.1 CR-1.7 CR-1.10 as stated in master.
+- CR-1.2 CR-1.3: core packages do no IO, so by CR-4.7 they take no
+  `context.Context`: a ctx parameter in a core package is the mechanical
+  tell of IO or ambient lookup. Core packages import no IO package
+  [auto: depguard core rule]; time enters as a `time.Time` argument.
+- CR-1.5: config is read once, in one config package, into a typed
+  struct that fails at startup listing every problem; `os.Getenv` and
+  `os.LookupEnv` elsewhere are [auto: forbidigo].
 - CR-1.4: no package-level `var` mutables, no `init()` side effects
   [auto: gochecknoglobals, gochecknoinits]; no import cycles (compiler).
 - CR-1.6: constructor injection via `New*` functions taking interfaces;
@@ -47,7 +115,9 @@ Types:
 - CR-2.2: `interface{}` / `any` only at true boundaries, immediately
   narrowed; never in exported signatures except marshal/unmarshal edges.
 - CR-2.3: every `unsafe` use and every type assertion without the
-  `, ok` form carries a justifying comment.
+  `, ok` form carries a justifying comment; every linter suppression is
+  `//nolint:<linter> // why`, naming one linter, with a reason, and
+  reported when it suppresses nothing [auto: nolintlint].
 - CR-2.4: no laundering through `unsafe.Pointer` or serialize/deserialize
   round-trips to defeat the type system.
 - CR-2.5: the single-value type assertion `v := x.(T)` (panic on miss) is
@@ -101,7 +171,8 @@ Types:
 
 Testing — CR-3.1 CR-3.2 CR-3.3 CR-3.4 CR-3.5 CR-3.6 CR-3.7 CR-3.8 CR-3.9
 CR-3.10 CR-3.12 as stated in master (proof line applies verbatim).
-- CR-3.11: inject clocks (a `Clock` interface or func); seed randomness;
+- CR-3.11: inject clocks (a `Clock` interface or func); `time.Now`
+  outside the one clock adapter is [auto: forbidigo]; seed randomness;
   `t.Parallel()` only for tests without shared state; no `time.Sleep`
   synchronization — synchronize on channels.
 - CR-3.13: mutation floor via gremlins (efficacy threshold enforced in
@@ -157,7 +228,7 @@ Data access — CR-7.1 CR-7.2 CR-7.3 CR-7.4 CR-7.5 CR-7.6 CR-7.7 as stated:
 - CR-7.1: database/sql or pgx with placeholders; sqlc for generated typed
   queries (also satisfies CR-2.16).
 - CR-7.7: `os.CreateTemp` in target dir → write → `f.Sync()` → `f.Close()`
-  → `os.Rename`.
+  → `os.Rename`; `os.WriteFile` is [auto: forbidigo].
 
 Security — CR-8.1 CR-8.2 CR-8.3 CR-8.4 CR-8.5 CR-8.9 as stated (gosec
 backs several):
@@ -227,6 +298,108 @@ time.Time in UTC).
   derivation (no Pick equivalent); data-parameter narrowing is hand-built
   subset structs or field passing by convention, review-only. Interface
   narrowing covers method sets, not fields.
+
+## Stack section: Laravel for Go (delete if not used)
+
+Verified against go.laravel.com v0.1.1 (laravel/go skeleton) and
+laravel/go-framework @f4620ed, Go 1.27, golangci-lint 2.15.0 built with
+go1.27.0. Beta framework: re-run the canary on every framework bump. The
+framework mechanisms REPLACE the generic ones above where they overlap:
+date.Now(ctx) is the clock adapter, process.Run replaces exec.Command,
+httpclient replaces net/http clients, task.* / r.Background replace bare
+goroutines, and laravel.Run owns the one exit site.
+
+Framework fit: errors-as-values with sentinels, typed errors and
+errors.Is/AsType is exactly CR-2.15; ctx-first is CR-4.7; services.New is
+constructor injection at the composition root (CR-1.6). The conflict is
+that context.Context is also the service locator: services.From,
+config.From, date.Now, urls.Route and the database (which joins the
+caller's transaction through ctx) all read the application from it, and
+the framework panics on a context that does not carry the app.
+
+- LG.1 [review] Core packages take no context.Context and import no
+  go.laravel.com package [auto: depguard core rule, verified]. Time,
+  config values and identity enter as arguments. actions/ is the shell
+  and the only caller of core.
+- LG.2 [review] services.From, config.From and laravel.ServicesOf are
+  read in handlers, jobs, listeners, commands, routes, bootstrap and
+  services only; actions and core receive what they use as parameters
+  [auto: forbidigo with pkg: plus a path exclusion, verified for
+  services.From and config.From] (CR-1.6).
+- LG.3 [review] Models ARE the data-access layer (the Y.2 precedent):
+  actions call models; core never sees a model type; a handler may bind
+  a model from the route (model.FromRoute) and perform one CRUD
+  operation; decisions go to actions or core (CR-1.10, CR-6.1).
+- LG.4 [review] Relationship loading (CR-2.11, CR-7.3). An unloaded
+  has_many reads as an empty slice and an unloaded belongs_to is a nil
+  dereference panic, so "not loaded" and "no related rows" share one
+  representation. A relationship field is read only in the function whose
+  query called With(...) for it, or behind an explicit loaded-check; a
+  feature test asserts on the related data, not only on the status.
+- LG.5 [review] Retries. Jobs keep the default Tries: 1 unless the job
+  is idempotent; a job with Tries > 1 names its idempotency mechanism
+  (CR-6.10). Every workflow step is idempotent or sets
+  workflow.Tries(1), because steps retry three times by default.
+  httpclient Retry(...) retries any method on any non-2xx, so it is used
+  only on idempotent methods or with an idempotency key (CR-4.4). Job
+  Backoff and client Retry take fixed waits: FLOOR DEVIATION (CR-4.5).
+- LG.6 [review] No bare go statements: task.NewGroup, task.Map,
+  task.First or r.Background only. A panic in a bare goroutine ends the
+  whole process, and no linter flags go statements (verified); review
+  plus goleak (CR-2.18).
+- LG.7 [review] Startup and readiness. The framework refuses to start on
+  malformed values but advises an empty fallback for missing secrets, so
+  that key:generate works on a fresh clone. Keep that in services.New,
+  and add a startup check on the serve and queue-worker paths that every
+  secret their services need is set (CR-1.5). /up answers 200 once the
+  app has started: liveness only. A readiness route that checks the
+  database and the queue is owed (CR-9.2).
+- LG.8 [review] Each job has one test against the real queue driver. The
+  testing template's QUEUE_CONNECTION=sync and WORKFLOW_STORE=memory runs
+  are not CR-3.12 evidence; RefreshDatabase gives a real database per
+  test.
+- LG.9 [review] Commands return console.Exit(code) from a typed
+  exit-code const block (CR-2.7, CR-12.1); laravel.Run owns the process
+  exit. Unmapped errors and panics exit 1, usage errors exit 2.
+- LG.10 [auto: forbidigo, verified] process.Shell is used only in a file
+  whose scripts are literals, under a reasoned nolint (CR-8.7);
+  context.Background and context.TODO are banned outside main, because
+  the framework panics on a context without the app.
+
+Stack config, appended to the general .golangci.yml (forbidigo.forbid
+and a top-level exclusions block):
+
+  - pattern: '^services\.From$'
+    pkg: '^app/services$'
+    msg: "LG.2: services enter actions/core as parameters"
+  - pattern: '^config\.From$'
+    pkg: '^go\.laravel\.com/config$'
+    msg: "LG.2: config enters actions/core as parameters"
+  - pattern: '^process\.Shell$'
+    pkg: '^go\.laravel\.com/process$'
+    msg: "LG.10 / CR-8.7: argv via process.Run"
+  - pattern: '^context\.(Background|TODO)$'
+    msg: "LG.10: the framework panics on a context without the app"
+
+  linters:
+    exclusions:
+      rules:
+        - path: '^(handlers|jobs|listeners|commands|bootstrap|services|routes)/'
+          linters: [forbidigo]
+          text: 'LG\.2'
+
+  depguard core rule gains: { pkg: go.laravel.com, desc: "LG.1" }
+
+Each pattern above gets its canary line (see Toolchain).
+
+Stack floor deviations (proposed 2026-12-03, pending acceptance):
+- CR-7.1: model queries select every column to fill the struct, by
+  framework design; db.Table with Select is used for column subsets.
+- CR-4.5: job Backoff and httpclient Retry carry no jitter; wrap
+  retry-sensitive calls in a jittered policy or accept and record.
+- CR-6.9: dispatch inside a transaction waits for the outermost commit
+  and is discarded on rollback, but it is after-commit, not a
+  transactional outbox, so the job must be idempotent.
 
 ## not_applicable
 

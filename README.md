@@ -40,7 +40,7 @@ lint/compiler promotions:
 |------|--------|
 | `coding-rules-master.txt` | Architecture/layering, types & data discipline, TDD (the Iron Law), IO & resilience, API/service layer, data access, security, observability, versioning, CLI contract, **generation density (anti-slop)** — the enforcement model, scope ladder, and §0 minimum set. |
 | `binding-typescript.txt` | tsconfig/eslint promotions, Result discipline, Bun+Elysia stack section. |
-| `binding-go.txt` | golangci-lint promotions, errors-as-values, sealed-interface variants, recorded floor deviations. |
+| `binding-go.txt` | golangci-lint promotions (nolintlint, forbidigo, depguard core purity) proven live by a lint canary, errors-as-values, sealed-interface variants, recorded floor deviations, Laravel for Go stack section. |
 | `binding-python.txt` | mypy --strict + ruff promotions, typed-exception taxonomy, frozen dataclasses. |
 | `binding-php.txt` | PHPStan level-max + strict-rules target, backed enums + default-less match, legacy-adoption ratchet, Yii2 + Laravel stack sections. |
 | `binding-rust.txt` | rustc + clippy `[lints]` promotions verified against a live crate, a lint canary so no disallowed path can be dead, Result + thiserror per failure domain, core as an IO-free workspace crate, cancel-safety, Laravel for Rust stack section. |
