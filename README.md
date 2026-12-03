@@ -43,6 +43,7 @@ lint/compiler promotions:
 | `binding-go.txt` | golangci-lint promotions, errors-as-values, sealed-interface variants, recorded floor deviations. |
 | `binding-python.txt` | mypy --strict + ruff promotions, typed-exception taxonomy, frozen dataclasses. |
 | `binding-php.txt` | PHPStan level-max + strict-rules target, backed enums + default-less match, legacy-adoption ratchet, Yii2 + Laravel stack sections. |
+| `binding-rust.txt` | rustc + clippy `[lints]` promotions verified against a live crate, a lint canary so no disallowed path can be dead, Result + thiserror per failure domain, core as an IO-free workspace crate, cancel-safety, Laravel for Rust stack section. |
 | `binding-vue.txt` | Vue 3.5 `<script setup>` browser runtime — reactivity-loss rules (written against 3.5 semantics), derive-don't-synchronize, template-sink safety, the a11y lint/E2E split, scoped cache keys, Pinia + Vue Router stack section. The split is by RUNTIME: server-side TypeScript keeps binding-typescript, and a full-stack change loads both. |
 | `projection-check.sh` | Runs the projection check over every binding (token sets + master-version lockstep) plus the router header. Run it on every master edit and every re-vendor. |
 | `mirror-check.sh` | Verifies files that pin the always-on invariants (your CLAUDE.md / AGENTS.md equivalent) against the master's mirror note — stamps them after review, then fails when the mirrored rules' text moves on. |

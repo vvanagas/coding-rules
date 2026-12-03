@@ -19,6 +19,8 @@ files next to this SKILL.md, or adjust paths). Do BOTH steps now:
    - Go         → `binding-go.txt`
    - Python     → `binding-python.txt`
    - PHP        → `binding-php.txt`
+   - Rust       → `binding-rust.txt` (Laravel for Rust apps: also its
+     stack section)
    The binding supplies native mechanism and the `[auto]` toolchain
    promotions; the master wins on obligation, the binding on mechanism.
    A change spanning two languages loads both bindings.

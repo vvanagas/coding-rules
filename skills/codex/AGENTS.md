@@ -13,7 +13,7 @@ handlers, data access, CLIs — not throwaway scripts):
 1. Read `docs/coding-rules/coding-rules-master.txt` plus exactly ONE
    language binding (`binding-typescript.txt` / `binding-vue.txt` for Vue
    SFCs in the browser / `binding-go.txt` / `binding-python.txt` /
-   `binding-php.txt`). Master states WHAT is owed;
+   `binding-php.txt` / `binding-rust.txt`). Master states WHAT is owed;
    the binding states HOW in native idiom and names the `[auto]` lint
    promotions. For a language with no binding, apply the master with every
    rule read as `[review]`.

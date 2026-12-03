@@ -1,0 +1,526 @@
+# binding-rust v0.1
+
+parent: coding-rules-master v0.11. Load this file WITH the master; this file
+supplies mechanism and idiom, the master supplies the obligation. Every
+CR-token from the master appears below or in not_applicable.
+
+Target: Rust edition 2024, stable toolchain (verified against rustc 1.97 /
+clippy 0.1.97), tokio as the async runtime where one exists. Application
+code, not FFI: unsafe code lives in a dedicated crate or nowhere (L-4).
+Framework-free; framework mechanics live in the stack sections at the end.
+
+## Toolchain (the [auto] promotions)
+
+rustc: unsafe_code = forbid                                    → L-4 CR-2.3
+rustc: unused_must_use = deny                                  → CR-2.10
+clippy::all = deny (CI: cargo clippy --all-targets -D warnings) → CR-2.1
+clippy::allow_attributes + allow_attributes_without_reason
+  (suppression only as #[expect(lint, reason = "..")]; a stale
+  expect goes red)                                             → CR-2.3
+clippy::unwrap_used                                            → CR-2.5
+clippy::as_conversions                                         → CR-2.4
+clippy::wildcard_enum_match_arm +
+  match_wildcard_for_single_variants                           → CR-2.14
+clippy::let_underscore_must_use + let_underscore_future        → CR-2.10 CR-2.18
+clippy::map_err_ignore                                         → CR-2.10
+clippy::struct_excessive_bools                                 → CR-2.13 (partial)
+clippy::print_stdout, print_stderr, dbg_macro                  → CR-5.4 CR-12.2
+clippy::todo, unimplemented                                    → CR-5.3
+clippy::float_cmp                                              → CR-5.2
+clippy::unused_async                                           → CR-1.2 CR-13.3
+clippy::unnecessary_wraps (needs avoid-breaking-exported-api
+  = false in clippy.toml, or pub fns are skipped)              → CR-13.3
+clippy::await_holding_lock                                     → CR-6.7 CR-4.7
+clippy::mem_forget                                             → CR-4.7
+clippy::exit                                                   → CR-12.1
+clippy::wildcard_imports                                       → CR-5.6
+clippy::disallowed_methods / disallowed_types (clippy.toml
+  below)                                                       → CR-1.2 CR-1.5
+                                                                 CR-2.2 CR-2.18
+                                                                 CR-3.11 CR-6.6
+                                                                 CR-6.7 CR-7.7
+rustfmt --check                                                → CR-2.19 CR-5.6
+Cargo.lock committed; CI builds with --locked                  → CR-5.5
+cargo deny check advisories bans sources                       → CR-5.5
+[profile.release] overflow-checks = true                       → CR-5.2
+Workspace crate graph (core crate depends on no IO crate;
+  vendor SDKs are dependencies of adapter crates only)         → CR-1.2 CR-1.3
+                                                                 CR-1.6 CR-2.8
+cargo-mutants (exit 2 = missed mutants) on the critical set    → CR-3.13
+Test runner: cargo test or cargo nextest run
+
+Cargo.toml (workspace root; members inherit with [lints] workspace = true):
+
+  [workspace.lints.rust]
+  unsafe_code = "forbid"
+  unused_must_use = "deny"
+
+  [workspace.lints.clippy]
+  all = { level = "deny", priority = -1 }
+  allow_attributes = "deny"
+  allow_attributes_without_reason = "deny"
+  unwrap_used = "deny"
+  as_conversions = "deny"
+  wildcard_enum_match_arm = "deny"
+  match_wildcard_for_single_variants = "deny"
+  let_underscore_must_use = "deny"
+  let_underscore_future = "deny"
+  map_err_ignore = "deny"
+  struct_excessive_bools = "deny"
+  print_stdout = "deny"
+  print_stderr = "deny"
+  dbg_macro = "deny"
+  todo = "deny"
+  unimplemented = "deny"
+  float_cmp = "deny"
+  unused_async = "deny"
+  unnecessary_wraps = "deny"
+  await_holding_lock = "deny"
+  mem_forget = "deny"
+  exit = "deny"
+  wildcard_imports = "deny"
+  disallowed_methods = "deny"
+  disallowed_types = "deny"
+
+clippy.toml (workspace root):
+
+  avoid-breaking-exported-api = false
+  allow-unwrap-in-tests = true
+  allow-expect-in-tests = true
+  allow-print-in-tests = true
+  allow-dbg-in-tests = true
+  disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "CR-1.2/CR-3.11: inject the clock" },
+    { path = "std::env::var",      reason = "CR-1.5: settings module only" },
+    { path = "std::env::var_os",   reason = "CR-1.5: settings module only" },
+    { path = "std::env::vars",     reason = "CR-1.5: settings module only" },
+    { path = "std::thread::sleep", reason = "CR-3.11/CR-6.7" },
+    { path = "std::fs::write",     reason = "CR-7.7: temp + sync_all + persist" },
+    { path = "std::sync::mpsc::channel", reason = "CR-6.6: unbounded; use sync_channel(n)" },
+    { path = "tokio::sync::mpsc::unbounded_channel", reason = "CR-6.6: use channel(n)" },
+    { path = "tokio::spawn",       reason = "CR-2.18: JoinSet / TaskTracker" },
+  ]
+  disallowed-types = [
+    { path = "std::any::Any",     reason = "CR-2.2" },
+    { path = "serde_json::Value", reason = "CR-2.2: boundary adapters only" },
+  ]
+
+The one legitimate call site of each banned item (the clock adapter, the
+settings module, the CLI output function, the task supervisor) carries
+#[expect(clippy::disallowed_methods, reason = "CR-x.y: the one blessed site")].
+
+Lint canary (the anti-invention rule for this binding). Clippy validates
+disallowed paths unevenly: a misspelled std path warns, but a path into an
+absent crate or a mistyped path in a present crate can pass SILENTLY and
+enforce nothing. An [auto] row naming a dead path is an invented
+enforcement. Each crate that carries a disallowed list therefore
+carries a canary module that calls every banned item under
+#[expect(clippy::disallowed_methods, reason = "canary")]. A dead path
+leaves its expectation unfulfilled, which is a warning, which -D warnings
+turns red:
+
+  // src/lint_canary.rs, compiled in every build (not cfg(test))
+  #[expect(clippy::disallowed_methods, reason = "canary: CR-2.18")]
+  fn canary_spawn() { drop(tokio::spawn(async {})); }
+  // ...one fn per disallowed path and type
+
+Rules promoted above are [auto] once the toolchain block is committed;
+a red run is the violation. Everything else below is [review].
+
+## Bindings (mechanism + idiom per master rule)
+
+Architecture:
+- CR-1.1 CR-1.5 CR-1.7 CR-1.10 as stated in master.
+- CR-1.2 CR-1.3: the core is a workspace crate whose Cargo.toml lists no
+  IO crate (no tokio, reqwest, sqlx, framework, vendor SDK) [auto: cargo
+  dependency graph]. Core functions are sync: in this binding an async fn
+  is shell by definition, and an async fn that never awaits is a lie
+  [auto: clippy::unused_async]. Time, flags and auth context enter as
+  arguments (a jiff::Timestamp, not a clock).
+- CR-1.4: no static with interior mutability (Mutex, RwLock, atomics,
+  OnceLock/LazyLock written after init); static mut is impossible under
+  unsafe_code = forbid [auto]. A LazyLock holding an immutable value (a
+  compiled regex) is not state. FLOOR DEVIATION (see below) for the rest.
+- CR-1.5: config is one struct deserialized once at startup (serde +
+  figment/config or a hand-rolled from_env) that fails with every error
+  listed; std::env reads outside the settings module are banned [auto:
+  disallowed_methods].
+- CR-1.6: dependencies are constructor arguments. Ports are traits
+  declared in the CONSUMING crate; prefer generics (static dispatch) over
+  dyn unless the set of implementations is chosen at runtime. A one-method
+  dependency is an impl Fn parameter. Vendor SDK confinement is [auto:
+  cargo dependency graph]: the SDK crate is a dependency of the adapter
+  crate only.
+- CR-1.8: new is sync, infallible and IO-free; a constructor that must do
+  IO is an async fn named connect or open returning Result<Self, E>.
+- CR-1.9: structs with impl blocks for identity+behavior; data is plain
+  structs and enums with no methods beyond conversions.
+
+Types:
+- CR-2.1: the toolchain block above is the strictness ceiling; rustc is
+  already the strictest mainstream checker. Weakening any [lints] entry is
+  a recorded decision in the same change.
+- CR-2.2: the escape hatches are std::any::Any and serde_json::Value
+  [auto: disallowed_types]; Box<dyn Error> and anyhow::Error in a library
+  or core signature are the error-side equivalent (review; anyhow is legal
+  in a binary's main only).
+- CR-2.3: no unsafe [auto: forbid]; every checker suppression is an
+  #[expect(lint, reason)] [auto: allow_attributes +
+  allow_attributes_without_reason] and goes red when it stops applying.
+- CR-2.4: no as casts [auto: as_conversions]; From for lossless,
+  TryFrom for lossy. Laundering a type through a serde round-trip or
+  through a common trait object to escape the checker is review.
+- CR-2.5: unwrap is banned [auto: unwrap_used]; expect is the justified
+  form, and its message states the invariant ("parsed at boundary, never
+  empty"), never the failure ("failed to get"). Slice indexing that can
+  panic on external lengths uses get().
+- CR-2.6: external bytes deserialize into a boundary struct (serde, with
+  #[serde(deny_unknown_fields)] at strict boundaries), then TryFrom into
+  a domain type. Parse, don't validate: the domain type cannot hold an
+  unvalidated value (L-2).
+- CR-2.7: closed sets are enums [auto: rustc]. In-workspace enums are
+  never #[non_exhaustive]; that attribute is for enums published to other
+  crates and forces the wildcard arm CR-2.14 bans downstream.
+- CR-2.8: boundary structs derive Deserialize and carry validation
+  (validator/garde); the core crate does not depend on the validation
+  crate [auto: cargo dependency graph].
+- CR-2.9: rustc requires signatures [auto]; public functions return
+  named types, not impl Trait, unless the type is an iterator, closure or
+  future.
+- CR-2.10: Result is #[must_use] [auto: unused_must_use = deny];
+  discarding it through let _ is [auto: let_underscore_must_use];
+  map_err(|_| ..) that drops the cause is [auto: map_err_ignore].
+  Propagate with ?, adding context by mapping into a domain variant that
+  keeps the source (#[source]); log once at the top. .ok() on a Result
+  that carries a real failure is review.
+- CR-2.11: Option means intentional absence; Result means failure.
+  A lookup that may miss AND may fail is Result<Option<T>, E>.
+- CR-2.12: immutable by default [auto: rustc]: let, &, owned values
+  moved. mut and interior mutability are explicit and local; shared
+  mutable state is Arc<Mutex<T>> with its owner named in a comment.
+- CR-2.13: enums with data per variant [auto: rustc]; parallel boolean
+  flags [auto partial: struct_excessive_bools, >3 bools in a struct].
+- CR-2.14: match is exhaustive [auto: rustc E0004]; a wildcard arm over
+  an in-workspace enum is [auto: wildcard_enum_match_arm,
+  match_wildcard_for_single_variants]. A residual arm that only a bug can
+  reach is unreachable!("why") — the reachable-only-by-bug assertion.
+- CR-2.15: failure taxonomy binds to Result — the native mechanism.
+  Each module or crate defines one thiserror enum per failure domain;
+  recoverable failures are its variants, visible in the signature.
+  Programmer errors and violated invariants panic (unreachable!,
+  assert!, expect with an invariant message). catch_unwind appears only at
+  a task or request boundary, to log a bug and keep serving, never as
+  control flow. Wrapping a bug in an error variant is as wrong as
+  panicking on a recoverable failure.
+- CR-2.16: where a schema exists, the type is derived from it — serde
+  derive for wire types, sqlx::query_as! for rows (checked against the
+  live schema at compile time), prost for protobuf, a generator for
+  OpenAPI. Never from_str::<Value> followed by manual digging.
+- CR-2.17: boundary shapes are named structs; related shapes derive by
+  From/TryFrom impls or #[serde(flatten)] over a shared struct, never
+  field-by-field duplication.
+- CR-2.18: every spawned task is owned by a tokio::task::JoinSet or a
+  tokio_util TaskTracker whose results are joined and inspected (a
+  JoinError is a panic: propagate it). Raw tokio::spawn [auto:
+  disallowed_methods] is allowed only in the supervision module; a future
+  dropped unawaited through let _ is [auto: let_underscore_future].
+- CR-2.19: rustc naming lints (snake_case items, CamelCase types,
+  SCREAMING_SNAKE consts) are default warnings, red under -D warnings
+  [auto]; boolean fns and fields read as assertions (is_, has_, can_,
+  should_).
+- CR-2.20: data parameters take borrowed fields (&str, &[T], Copy
+  scalars) or a per-consumer struct built by a From impl; borrowing makes
+  field passing free, so there is no performance excuse for passing the
+  whole entity. Behavior narrows via small consumer-side traits (CR-1.6).
+  No tool measures read-set width — review. FLOOR DEVIATION (see below).
+
+Testing — CR-3.1 CR-3.2 CR-3.4 CR-3.5 CR-3.6 CR-3.10 as stated in master
+(proof line applies verbatim; the captured output is cargo test or cargo
+nextest run).
+- CR-3.3 mechanism: in Rust a test that names a missing item fails to
+  COMPILE (E0425/E0433/E0599). That run is a resolution error and never
+  counts as the behavioral RED. Sequence: write the test → compile
+  failure (not evidence) → add the signature with a body returning a
+  deliberately wrong value → capture the RED failing on the assertion →
+  implement → capture GREEN. A todo!() body is not a valid RED: its panic
+  is not the asserted behavior, and todo! is banned in committed code
+  [auto]. The master's brand-new-module carve-out applies unchanged.
+- CR-3.7: integration tests in tests/ see only the crate's pub API [auto:
+  privacy]; #[cfg(test)] unit tests may reach private items in the core
+  crate only, where the function IS the interface.
+- CR-3.8 CR-3.9: fakes are hand-written trait implementations at the
+  ports; no mocking library whose expectations assert call counts as a
+  proxy for behavior (mockall's .times() is exactly that).
+- CR-3.11: inject time (a Timestamp argument in core, a clock trait or
+  fn at the shell); timer-driven async tests run under
+  tokio::time::pause() (test-util feature) so sleeps are virtual;
+  randomness from StdRng::seed_from_u64; no real network except a
+  loopback fake server (wiremock) standing in for an external boundary;
+  no thread::sleep synchronization [auto: disallowed_methods].
+- CR-3.12: data-access tests run against the real engine — #[sqlx::test]
+  (a fresh database per test) or testcontainers; an in-memory engine
+  substitute is not CR-3.12 evidence.
+- CR-3.13: mutation floor via cargo-mutants; critical set = the core
+  crate and the port implementations, mutated alone with --package or
+  --file filters; CI runs cargo mutants --in-diff on the change. Exit 2
+  means a mutant survived; the floor is met when the score computed from
+  mutants.out/outcomes.json clears it. Property-based tests via proptest
+  on parser, serializer and state-machine modules. Macro-generated code
+  is not mutated: critical logic lives in plain functions, not in
+  derive or proc-macro output.
+
+IO & resilience:
+- CR-4.1: reqwest has NO default timeout — every Client is built with
+  connect_timeout and timeout; any other external await is wrapped in
+  tokio::time::timeout; subprocesses are tokio::process::Command with
+  kill_on_drop(true) under a timeout; DB pools set acquire_timeout.
+- CR-4.2 CR-4.3 CR-4.4 as stated; boundary decoding per CR-2.6.
+- CR-4.5: full jitter: rng.random::<f64>() * min(base * 2^n, max) on a
+  Duration; a retry crate is acceptable only if its jitter is full
+  jitter as written in its source, not its README. The policy names
+  attempts, backoff and the retryable error variants (a match, not a
+  string test).
+- CR-4.6 [advisory] as stated.
+- CR-4.7: Drop is the release mechanism [auto: ownership]; the guard is
+  bound in the scope that acquired it, and std::mem::forget is banned
+  [auto: mem_forget]. Drop cannot await, so an async resource with a
+  remote release (a lease, a lock row, a multipart upload) is released by
+  an explicit async close on every exit path. FLOOR DEVIATION (see
+  below). Cancellation is future-drop plus tokio_util CancellationToken
+  for cooperative stops, passed down every layer that loops or waits.
+  Cancel-safety is L-1.
+- CR-4.8: tokio::try_join! or a JoinSet aborted on the first Err is
+  fail-fast; join_all over results is collect-all. The choice is named
+  at the call site.
+
+Runtime mechanics:
+- CR-5.1: jiff — Timestamp for instants and storage, Zoned only to
+  display or to do calendar arithmetic; std::time::Instant for
+  durations (monotonic); Duration values replace unit-suffixed integers,
+  and an integer crossing a wire or config boundary keeps the suffix
+  (timeout_ms).
+- CR-5.2: money is i64 minor units or rust_decimal::Decimal, never f64;
+  float equality [auto: float_cmp]; is_finite at float boundaries.
+  Release builds wrap silently on integer overflow by default, so
+  overflow-checks = true in [profile.release] [auto]; checked_ or
+  saturating_ arithmetic on external values; i128 or a bigint crate
+  beyond i64.
+- CR-5.3 as stated; todo!/unimplemented! in committed code [auto].
+- CR-5.4: tracing with structured fields; print and dbg are [auto]
+  banned outside the CLI output function; secrets are
+  secrecy::SecretString, whose Debug is redacted.
+- CR-5.5: Cargo.lock committed for every workspace; CI uses --locked
+  [auto]; cargo deny check advisories bans sources [auto]; a new
+  dependency carries a one-sentence justification in the PR; prefer std.
+- CR-5.6: rustfmt [auto]; no glob imports outside preludes [auto:
+  wildcard_imports]; visibility is pub(crate) unless the item is part of
+  the crate's API; crate boundaries are reach boundaries [auto: privacy].
+
+Service layer — CR-6.1 CR-6.2 CR-6.4 CR-6.5 CR-6.8 CR-6.9 CR-6.10 as
+stated in master (axum as the reference; framework sections override):
+- CR-6.3: one AppError enum with one IntoResponse impl is the mapping
+  point; handlers return Result<T, AppError> and never build an error
+  response themselves.
+- CR-6.6: channels are bounded [auto: unbounded constructors banned];
+  the overflow policy is visible at the send site — send().await =
+  backpressure, try_send = reject or drop with a counter,
+  send_timeout = reject after a deadline. HTTP bodies are capped
+  (DefaultBodyLimit / RequestBodyLimitLayer); concurrency is capped
+  (tower ConcurrencyLimitLayer); a Vec grown from external input
+  declares its cap.
+- CR-6.7: no blocking in an async context: blocking and CPU-heavy work
+  goes to spawn_blocking; std::fs inside async code uses tokio::fs;
+  std::sync::Mutex guards are never held across .await [auto:
+  await_holding_lock]; thread::sleep [auto: disallowed_methods]. A
+  sync-only binary with no async runtime binds this as not_applicable,
+  stating the reason in its own README. FLOOR DEVIATION (see below).
+- CR-6.11: SELECT ... FOR UPDATE inside the transaction, or UPDATE ...
+  WHERE version = $n with rows_affected() == 1 checked; a zero is the
+  typed lost-race outcome.
+
+Data access — CR-7.4 CR-7.6 as stated:
+- CR-7.1: sqlx::query!/query_as! with explicit column lists; values only
+  through bind parameters (the macros accept nothing else); dynamic SQL
+  only via QueryBuilder::push_bind, never format! into a query string.
+- CR-7.2: client sort keys deserialize into an enum that maps to a
+  'static column name.
+- CR-7.3: pool.begin() → work → tx.commit(); dropping a Transaction
+  without commit rolls back, so every early return and every ? rolls
+  back by construction. No external IO while a Transaction is alive
+  (CR-6.9).
+- CR-7.5: PgPoolOptions sets max_connections and acquire_timeout
+  explicitly; pool exhaustion surfaces as a typed variant. Migrations
+  via sqlx::migrate! are forward-only: no reversible (.down) migrations.
+- CR-7.7: tempfile::NamedTempFile::new_in(target_dir) → write →
+  as_file().sync_all() → persist(target); std::fs::write is banned
+  [auto: disallowed_methods].
+
+Security — CR-8.2 CR-8.3 CR-8.4 CR-8.5 as stated:
+- CR-8.1: request body caps (CR-6.6); Read::take(n) on file and socket
+  reads; #[validate(length(max = ..))] on string fields.
+- CR-8.5 mechanism: secrets are SecretString from load to use;
+  expose_secret() call sites are greppable and reviewed.
+- CR-8.6: canonicalize the candidate, then Path::starts_with(root)
+  before any fs call; archive entries via zip's enclosed_name(), never
+  the raw name.
+- CR-8.7: Command::new(program).args([...]) is argv-native; Command::new
+  with "sh"/"bash" plus "-c" never receives external data.
+- CR-8.8: url::Url::parse; scheme and host allowlist; resolve and refuse
+  loopback, link-local, private and metadata addresses (IpAddr
+  predicates) before connecting; reqwest redirect policy none, or
+  re-check every hop.
+- CR-8.9: hmac's Mac::verify_slice (constant-time) or subtle's
+  ConstantTimeEq; never == on signatures.
+
+Observability — CR-9.1 CR-9.2 CR-9.3 CR-9.4 as stated; the correlation ID
+is a tracing span field set once per request (tower-http request-id
+layers) so every event inside the span carries it.
+Versioning — CR-10.1 CR-10.2 CR-10.3 as stated; a published crate's
+semver is part of CR-10.2's contract surface (cargo-semver-checks before
+release).
+Hygiene — CR-11.1 CR-11.2 as stated; shutdown = tokio::signal for
+SIGTERM/SIGINT → stop intake (axum with_graceful_shutdown) →
+TaskTracker::close + wait under tokio::time::timeout → close pools.
+CLI — CR-12.1 CR-12.2 CR-12.3 CR-12.4 CR-12.5 as stated:
+- CR-12.1: main returns std::process::ExitCode; process::exit anywhere
+  else is [auto: clippy::exit]; the exit-code table is an enum with
+  From<ExitClass> for ExitCode (CR-2.7).
+- CR-12.2: data goes through one output function holding the single
+  print_stdout expect; everything else is tracing to stderr.
+- CR-12.3: std::io::IsTerminal on stdin gates prompts.
+- CR-12.4: terminal state is restored by a Drop guard that also runs on
+  the signal path.
+- CR-12.5: clap derive supplies --help and --version.
+
+Generation density — CR-13.2 CR-13.5 as stated in master:
+- CR-13.1 idiom: no trait with one implementation outside declared ports
+  (CR-1.6); no generic parameter with exactly one instantiation (that is
+  monomorphized ceremony, CR-13.2's speculative generality in type
+  form); no unit struct whose methods could be free functions; no
+  newtype that only forwards.
+- CR-13.3 idiom: no Result or Option return that is always Ok/Some
+  [auto: unnecessary_wraps]; no async without await [auto:
+  unused_async]; no if let Some on a value constructed lines above; no
+  Option field for an always-present value; no re-validation of a type
+  that cannot hold an invalid value (L-2).
+- CR-13.4 exemplar: EXEMPLAR SLOT — name at least one reference file from
+  YOUR codebase and anchor density review on it; until one is named,
+  record the gap as OWED per CR-13.4 and anchor on the master rule text
+  alone.
+
+PostgreSQL — CR-P.1 CR-P.2 CR-P.3 as stated (sqlx maps timestamptz to
+jiff/chrono UTC types; timestamp without time zone maps to a civil
+datetime and is the CR-P.1 violation made visible in the type).
+
+## Language-only rules
+
+- L-1 [review] Cancel-safety. Any future may be dropped at any .await
+  (tokio::select!, timeout, a cancelled request, a job timeout). A
+  multi-step mutation that spans .await points sits inside a database
+  transaction (drop = rollback) or behind one atomic write; select!
+  branches use only operations tokio documents as cancel-safe.
+- L-2 [review] Invariant-carrying types have private fields and a
+  validating constructor (TryFrom or a named fn returning Result); no
+  pub field on a type whose invariant a caller could break.
+- L-3 [review] .clone() added to satisfy the borrow checker on a hot path
+  or on a large value is a review flag; Arc<Mutex<T>> names its owner
+  (CR-2.12).
+- L-4 [auto: unsafe_code = forbid] No unsafe in application crates. FFI
+  and unsafe live in a dedicated crate with undocumented_unsafe_blocks =
+  deny (every block carries a SAFETY comment) and Miri in its CI.
+
+## Floor deviations (recorded — proposed 2026-12-03, pending acceptance)
+
+- CR-1.4 module state: unsafe_code = forbid removes static mut, but no
+  lint bans a static Mutex, atomic or OnceLock that is written after
+  init. Review only.
+- CR-4.7 async release: no async Drop. Resources whose release must
+  await need an explicit close on every exit path; Drop can only log a
+  leak. Review only. Synchronous release is stronger than any other
+  binding (ownership proves it).
+- CR-6.7 blocking detection: await_holding_lock and the disallowed list
+  cover the named cases; a blocking or CPU-heavy call inside an
+  arbitrary function is invisible to the compiler. Review only.
+- CR-2.20 parameter surface: no structural derivation (no Pick
+  equivalent); narrowing is borrowed fields or per-consumer structs by
+  convention. Review only, same as Go.
+
+## Stack section: Laravel for Rust (delete if not used)
+
+Verified against laravel-rust 0.1.5 (crates.io, 2026-12-03; rustc 1.99).
+Beta framework: re-verify the canary on every framework bump. The
+framework mechanisms below REPLACE the generic ones above where they
+overlap (laravel::process over std Command, laravel::http::client over
+reqwest, laravel::task over JoinSet, laravel::now over a hand-rolled
+clock at the shell).
+
+- LR.1 [review] Core is a workspace crate with no laravel-rust
+  dependency (CR-1.2/1.3 [auto: cargo dependency graph]); its functions
+  are sync and take time, flags and identity as arguments. src/actions/
+  is the shell: actions are the only callers of core and may use the
+  framework's ambient API.
+- LR.2 [review] The ambient API stays at the edges. laravel::resolve is
+  service location (CR-1.6): boot hooks and scheduled callbacks only;
+  handlers and jobs take Inject<T>. laravel::context::get/add is a
+  stringly-typed task-local bag (CR-1.4, CR-2.20): middleware and
+  handlers only. laravel::now() is the shell clock (CR-3.11 holds through
+  app.travel); core never calls it. Enforced per crate by clippy.toml in
+  the core and actions crates [auto: disallowed_methods, verified paths:
+  laravel::now, laravel::resolve, laravel::context::get,
+  laravel::context::add].
+- LR.3 [review] #[model] types ARE the data-access layer (CR-1.10, the Y.2
+  precedent): actions call models; core never sees a model type; a
+  handler may route-bind a model and perform one CRUD operation
+  (create!/update!/delete); any decision goes to an action (CR-6.1).
+  #[laravel::input(fills = Model)] is legal for CRUD with no domain
+  decision; anything else maps the input into a domain type (CR-2.8).
+- LR.4 [review] Actions and core return Result<T, DomainError> (thiserror
+  enum; #[derive(Status)] for its HTTP mapping, which is the CR-6.3
+  mapping point). laravel::Result is type-erased and is used only in
+  handlers, jobs, commands and boot hooks (CR-2.15).
+- LR.5 [review] Retries. Jobs keep the default tries = 1 unless the job is
+  idempotent; a job with tries > 1 states its idempotency mechanism
+  (CR-6.10). Every workflow step is idempotent or sets its retries to 0:
+  steps retry 3 times by default (CR-4.4). client::..retry() only on
+  idempotent methods or with an idempotency key, since it retries on
+  any non-2xx (CR-4.4). Framework backoff has no jitter: FLOOR DEVIATION
+  (CR-4.5).
+- LR.6 [review] Every external-client singleton is resolved in a booted
+  hook so misconfiguration fails at boot, not on the first request
+  (CR-1.5). /up is liveness only and DB pools open lazily: a readiness
+  route that checks the database and queue is owed (CR-9.2).
+- LR.7 [review] Jobs, events, broadcasts and mail dispatched inside
+  db::transaction wait for commit (CR-6.9 [auto: framework]); an
+  http::client call inside the closure is not caught and stays review.
+  task::background is for non-critical effects only; the framework docs
+  state CR-6.8 in the same words. Each job has one integration test on
+  the real queue driver: the testing template's QUEUE_CONNECTION=sync and
+  WORKFLOW_STORE=memory are not CR-3.12 evidence.
+- LR.8 [review] Console commands return laravel::Result<u8> through a
+  documented error-to-exit-code map; the framework's default maps every
+  Err and panic to 1 (CR-12.1). Status output uses the framework's
+  stderr helpers; data uses line/table on stdout (CR-12.2, already
+  split by the framework).
+- LR.9 [auto: disallowed_methods, verified] Process::shell is banned
+  outside a module that holds a literal-only script (CR-8.7);
+  laravel::process::run with an argv array is the default.
+- LR.10 [review] Toolchain: the skeleton ships no [lints] table and runs
+  clippy with the default set only; adopt this binding's toolchain block
+  plus the LR.2/LR.9 paths and their canary. AGENTS.md and
+  .agents/skills/ from the skeleton stay; where they conflict with this
+  section (actions calling everything directly), this section wins.
+
+Stack floor deviations (proposed 2026-12-03, pending acceptance):
+- CR-7.1: #[model] reads always select every column, by framework design;
+  compile-time column checking removes the drift risk, not the
+  over-fetch. db::table queries still name their columns.
+- CR-4.5: job backoff lists and Backoff::exponential carry no jitter;
+  wrap retry-sensitive calls in a jittered policy or accept and record.
+- CR-6.9: dispatch is after-commit, not a transactional outbox; a failed
+  push after commit leaves the database committed, so the after-commit
+  branch of CR-6.9 applies and the job must be idempotent.
+
+## not_applicable
+
+(none — every master rule binds in Rust; CR-6.7 binds conditionally on an
+async runtime being present, stated inline at the rule)
